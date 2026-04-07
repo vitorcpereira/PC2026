@@ -1,2 +1,2 @@
-# PC_grup01
+# PC_grupo01
 Programação Concorrente
