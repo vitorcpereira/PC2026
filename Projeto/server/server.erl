@@ -1,0 +1,109 @@
+-module(server).
+-export([start/0, accept/2, loop/3]).
+
+% =========================
+% Função principal do servidor
+% =========================
+
+start() ->
+    % 1. Processo para contas (Registo/Login/Delete)
+    Accounts = auth_manager:start(),
+
+    % Criar socket TCP na porta 1234
+    {ok, Listen} = gen_tcp:listen(1234, [
+        binary,            % dados recebidos como binário
+        {packet, line},    % ler mensagens linha a linha (terminadas em \n)
+        {active, false},   % modo passivo (controlamos recv manualmente)
+        {reuseaddr, true}  % reuseaddr -> permite reiniciar servidor rapidamente
+    ]),
+
+    io:format("Servidor pronto! Contas ativas na porta 1234~n"),
+
+    accept(Listen, Accounts).
+
+
+
+% =========================
+% Aceitar clientes
+% =========================
+accept(Listen, Accounts) ->
+    % Espera por um cliente ligar
+    {ok, Socket} = gen_tcp:accept(Listen),
+    
+    io:format("Cliente conectado~n"),
+
+    % Passamos o socket e Accounts para o loop
+    % Adicionamos 'none' para indicar que o cliente começa sem estar logado
+    spawn(fun() -> loop(Socket, Accounts, none) end),
+    
+    accept(Listen, Accounts).
+
+
+
+
+% =========================
+% Loop do Cliente
+% =========================
+loop(Socket, AccMan, UserLoggedIn) ->
+
+    case gen_tcp:recv(Socket, 0) of
+
+        {ok, Data} ->
+
+            Command = string:trim(binary_to_list(Data)),
+            Words = string:tokens(Command, " "),
+
+            case Words of
+
+                % REGISTER
+                ["REGISTER", User, Pass] ->
+
+                    AccMan ! {register, User, Pass, self()},
+
+                    receive 
+                        ok -> gen_tcp:send(Socket, <<"REGISTER_OK\n">>);
+                        {error, _} -> gen_tcp:send(Socket, <<"REGISTER_ERROR\n">>)
+                    end,
+
+                    loop(Socket, AccMan, UserLoggedIn);
+                
+                % LOGIN
+                ["LOGIN", User, Pass] ->
+
+                    AccMan ! {login, User, Pass, self()},
+
+                    receive
+                        ok -> 
+                            gen_tcp:send(Socket, <<"LOGIN_OK\n">>),
+                            loop(Socket, AccMan, User); 
+                        {error, _} -> 
+                            gen_tcp:send(Socket, <<"LOGIN_ERROR\n">>),
+                            loop(Socket, AccMan, none)
+                    end;
+                
+                % DELETE
+                ["DELETE"] ->
+
+                    if
+                        UserLoggedIn == none ->
+                            gen_tcp:send(Socket, <<"NEED_LOGIN\n">>),
+                            loop(Socket, AccMan, UserLoggedIn);
+
+                        true ->
+                            AccMan ! {delete, UserLoggedIn, self()},
+                            receive
+                                ok ->
+                                    gen_tcp:send(Socket, <<"DELETE_OK\n">>),
+                                    loop(Socket, AccMan, none);
+                                {error, _} ->
+                                    gen_tcp:send(Socket, <<"DELETE_ERROR\n">>),
+                                    loop(Socket, AccMan, UserLoggedIn)
+                            end
+                    end;
+
+                _ ->
+                    gen_tcp:send(Socket, <<"UNKNOWN\n">>),
+                    loop(Socket, AccMan, UserLoggedIn)
+            end;
+        {error, closed} -> ok
+    end.
