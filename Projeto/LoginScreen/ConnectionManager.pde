@@ -7,6 +7,7 @@ class ConnectionManager {
   BufferedReader input;
   PrintWriter output;
 
+  String lastMessage = null;
 
   ConnectionManager() {
 
@@ -48,4 +49,15 @@ class ConnectionManager {
 
     return "";
   }
+
+  void update() {
+  try {
+    if (input.ready()) {
+      lastMessage = input.readLine();
+    }
+  } catch (Exception e) {
+    e.printStackTrace();
+  }
+  }
+  
 }
