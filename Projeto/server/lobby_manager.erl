@@ -1,32 +1,35 @@
 -module(lobby_manager).
--export([start/0, loop/2]).
+-export([start/0, loop/3]).
 
 start() ->
-    spawn(fun() -> loop([], undefined) end).
+    TopScores = "TOP_SCORES 1. Marco(100) 2. notMarco(50) 3. maybeMarco(20)\n",
+    spawn(fun() -> loop([], undefined, TopScores) end).
 
-loop(Queue, TimerRef) ->
+loop(Queue, TimerRef, TopScores) ->
     receive
 
         {join, Pid, Socket, User} ->
             NewQueue = Queue ++ [{Pid, Socket, User}],
             NewSize = length(NewQueue),
 
+            % Enviar status da fila e top scores para o cliente
             %gen_tcp:send(Socket, <<"WAITING_QUEUE\n">>),
             Msg = io_lib:format("QUEUE_STATUS ~p/4\n", [NewSize]),
             gen_tcp:send(Socket, list_to_binary(Msg)),
-            io:format("~s entrou na fila (~p/4)~n", [User, NewSize]),
+            gen_tcp:send(Socket, list_to_binary(TopScores)),
 
+            io:format("~s entrou na fila (~p/4)~n", [User, NewSize]),
             {FinalQueue, NewTimer} = handle_queue(NewQueue, NewSize, TimerRef),
-            loop(FinalQueue, NewTimer);
+            loop(FinalQueue, NewTimer, TopScores);
 
         timeout ->
             case length(Queue) of
                 3 ->
                     io:format("timer expirado, formando partida com 3~n"),
                     form_match(Queue),
-                    loop([], undefined);
+                    loop([], undefined, TopScores);
                 _ ->
-                    loop(Queue, undefined)
+                    loop(Queue, undefined, TopScores)
             end
     end.
 
