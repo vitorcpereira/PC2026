@@ -25,10 +25,32 @@ void setup() {
 
 void draw() {
 
+  String msg = connection.getNextMessage();
+
+  while (msg != null){
+
+    if(msg.equals("LOGIN_OK")){
+        statusMessage = "Login feito!";
+    }
+    else if(msg.equals("JOINED_QUEUE")){
+        currentScreen = "LOBBY";
+        statusMessage = "Estas na sala de espera";
+    }
+    else if(msg.startsWith("QUEUE_STATUS") || msg.startsWith("TOP_SCORES") || msg.equals("MATCH_FOUND")){
+        lobby.handleNetworkMessage(msg);
+    }
+    else if (currentScreen.equals("LOBBY")){
+        lobby.handleNetworkMessage(msg);
+    } 
+    else {
+        statusMessage = msg;
+    }
+    msg = connection.getNextMessage();
+  }
+
   if (currentScreen.equals("LOGIN")) {
     drawLogin();
   } else if (currentScreen.equals("LOBBY")) {
-    lobby.update();
     lobby.draw();
   }
 }
@@ -138,19 +160,19 @@ void mousePressed() {
         // Ação: LOGIN
         if (mouseX > 200 && mouseX < 300 && mouseY > 250 && mouseY < 295) {
             connection.send("LOGIN " + username + " " + password);
-            statusMessage = connection.receive();
+            
         }
 
         // Ação: REGISTER
         else if (mouseX > 320 && mouseX < 420 && mouseY > 250 && mouseY < 295) {
             connection.send("REGISTER " + username + " " + password);
-            statusMessage = connection.receive();
+            
         }
 
         // Ação: DELETE
         else if (mouseX > 200 && mouseX < 420 && mouseY > 315 && mouseY < 360) {
             connection.send("DELETE");
-            statusMessage = connection.receive();
+            
             if (statusMessage.equals("DELETE_OK")) {
                 username = "";
                 password = "";
@@ -160,10 +182,6 @@ void mousePressed() {
         // ENTRAR NO LOBBY/JOGO
         else if (mouseX > 200 && mouseX < 420 && mouseY > 380 && mouseY < 420) {
             connection.send("JOIN_QUEUE");
-            statusMessage = connection.receive();
-            if (!statusMessage.equals("NEED_LOGIN")){
-                currentScreen = "LOBBY";
-            }
         }
     }
 
