@@ -1,11 +1,18 @@
 -module(lobby_manager).
--export([start/0, loop/3]).
+-export([start/0, loop/4]).
 
 start() ->
-    TopScores = "TOP_SCORES 1. Marco(100) 2. notMarco(50) 3. maybeMarco(20)\n",
-    spawn(fun() -> loop([], undefined, TopScores) end).
+    % Inicializar ETS para top scores
+    ets:new(top_scores, [set, named_table, public]),
 
-loop(Queue, TimerRef, TopScores) ->
+    % Inserir scores iniciais (mudar para dinâmico depois)
+    ets:insert(top_scores, {1, "Marco", 100}),
+    ets:insert(top_scores, {2, "notMarco", 50}),
+    ets:insert(top_scores, {3, "maybeMarco", 20}),
+    spawn(fun() -> loop([], undefined, get_top_scores_string(), none) end).  % none para GameManager, será passado depois
+
+
+loop(Queue, TimerRef, TopScores, GameManager) ->
     receive
 
         {join, Pid, Socket, User} ->
@@ -19,31 +26,61 @@ loop(Queue, TimerRef, TopScores) ->
             gen_tcp:send(Socket, list_to_binary(TopScores)),
 
             io:format("~s entrou na fila (~p/4)~n", [User, NewSize]),
-            {FinalQueue, NewTimer} = handle_queue(NewQueue, NewSize, TimerRef),
-            loop(FinalQueue, NewTimer, TopScores);
 
+            {FinalQueue, NewTimer} = handle_queue(NewQueue, NewSize, TimerRef, GameManager),
+            loop(FinalQueue, NewTimer, TopScores, GameManager);
+
+        {update_score, User, Score} ->
+            % Atualizar scores quando partida termina (por agora, só loga)
+            io:format("Atualizar score de ~s para ~p~n", [User, Score]),
+
+            % (podemos inserir no ETS e reordenar top 3)
+            
+            NewTopScores = get_top_scores_string(),  % Recalcular
+            loop(Queue, TimerRef, NewTopScores, GameManager);
+
+        {set_game_manager, GM} ->
+            loop(Queue, TimerRef, TopScores, GM);
+        
         timeout ->
             case length(Queue) of
                 3 ->
-                    io:format("timer expirado, formando partida com 3~n"),
-                    form_match(Queue),
-                    loop([], undefined, TopScores);
+                    GameManager ! {can_start_match, self()},
+                    receive
+                        {ok, can_start} ->
+                            io:format("Timer expirado, formando partida com 3~n"),
+                            form_match(Queue, GameManager),
+                            loop([], undefined, TopScores, GameManager);
+                        {error, _} ->
+                            io:format("Limite de partidas atingido, à espera de mais~n"),
+                            loop(Queue, undefined, TopScores, GameManager)
+                    end;
                 _ ->
-                    loop(Queue, undefined, TopScores)
+                    loop(Queue, undefined, TopScores, GameManager)
             end
     end.
 
-handle_queue(Queue, Size, TimerRef) ->
+handle_queue(Queue, Size, TimerRef, GameManager) ->
     if
         Size >= 4 ->
             if TimerRef /= undefined ->
                 erlang:cancel_timer(TimerRef);
                 true -> ok
             end,
-            io:format("fila cheia, formando partida imediatamente~n"),
-            {Match, Rest} = lists:split(4, Queue),
-            form_match(Match),
-            {Rest, undefined};
+
+            GameManager ! {can_start_match, self()},
+            receive
+
+                {ok, can_start} ->
+                    io:format("Fila cheia, formando partida imediatamente~n"),
+                    {Match, Rest} = lists:split(4, Queue),
+                    form_match(Match, GameManager),
+                    {Rest, undefined};
+
+                {error, _} ->
+                    io:format("Limite de partidas atingido, à espera de mais~n"),
+                    {Queue, TimerRef}
+            end;
 
         Size == 3 andalso TimerRef == undefined ->
             io:format("3 na fila, iniciando timer de 60s~n"),
@@ -54,7 +91,22 @@ handle_queue(Queue, Size, TimerRef) ->
             {Queue, TimerRef}
     end.
 
-form_match(Players) ->
+
+form_match(Players, GameManager) ->
+    % Notificar game_manager que partida começou
+    GameManager ! {match_started, self()},
+    receive ok -> ok end,
     lists:foreach(fun({_Pid, Socket, _User}) ->
         gen_tcp:send(Socket, <<"MATCH_FOUND\n">>)
     end, Players).
+
+
+get_top_scores_string() ->
+    % Ler do ETS e formatar string
+    Scores = ets:tab2list(top_scores),
+    Sorted = lists:sort(fun({_, _, S1}, {_, _, S2}) -> S1 >= S2 end, Scores),
+    Top3 = lists:sublist(Sorted, 3),
+    Formatted = lists:map(fun({Pos, Name, Score}) ->
+        io_lib:format("~p. ~s(~p)", [Pos, Name, Score])
+    end, Top3),
+    "TOP_SCORES " ++ string:join(Formatted, " ") ++ "\n".

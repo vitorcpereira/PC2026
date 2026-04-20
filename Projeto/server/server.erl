@@ -8,7 +8,12 @@
 start() ->
     % 1. Processo para contas (Registo/Login/Delete)
     Accounts = auth_manager:start(),
+    GameManager = game_manager:start(),
     Lobby = lobby_manager:start(),
+
+    % Passar GameManager para lobby
+    Lobby ! {set_game_manager, GameManager},
+
     register(lobby_manager, Lobby),    
     % Criar socket TCP na porta 1234
     {ok, Listen} = gen_tcp:listen(1234, [
@@ -18,6 +23,7 @@ start() ->
         {reuseaddr, true}  % reuseaddr -> permite reiniciar servidor rapidamente
     ]),    io:format("Servidor pronto na porta 1234~n"),
     accept(Listen, Accounts).
+
 
 % =========================
 % Aceitar clientes
