@@ -7,6 +7,8 @@ ConnectionManager connection;
 String currentScreen = "LOGIN";
 LobbyScreen lobby;
 
+ArenaScreen arena; 
+
 
 // Variáveis para os campos de texto
 String username = "";
@@ -21,6 +23,7 @@ void setup() {
     size(600, 450); 
     connection = new ConnectionManager();
     lobby = new LobbyScreen(connection);
+    arena = new ArenaScreen(connection);
 }
 
 void draw() {
@@ -36,8 +39,9 @@ void draw() {
         currentScreen = "LOBBY";
         statusMessage = "Estas na sala de espera";
     }
-    else if(msg.startsWith("QUEUE_STATUS") || msg.startsWith("TOP_SCORES") || msg.equals("MATCH_FOUND")){
-        lobby.handleNetworkMessage(msg);
+    else if (msg.equals("MATCH_FOUND")) {
+    lobby.handleNetworkMessage(msg); // Atualiza o status no lobby
+    currentScreen = "ARENA";         // Salta para a Arena quando encontra uma partida
     }
     else if (currentScreen.equals("LOBBY")){
         lobby.handleNetworkMessage(msg);
@@ -52,6 +56,9 @@ void draw() {
     drawLogin();
   } else if (currentScreen.equals("LOBBY")) {
     lobby.draw();
+  }
+  else if (currentScreen.equals("ARENA")) {
+        arena.draw();
   }
 }
 
