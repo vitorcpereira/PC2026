@@ -96,6 +96,11 @@ form_match(Players, GameManager) ->
     % Notificar game_manager que partida começou
     GameManager ! {match_started, self()},
     receive ok -> ok end,
+
+    % Criar o processo da partida
+    match_room:start(Players, GameManager),
+
+    % Avisar os clientes de que a partida foi encontrada
     lists:foreach(fun({_Pid, Socket, _User}) ->
         gen_tcp:send(Socket, <<"MATCH_FOUND\n">>)
     end, Players).
