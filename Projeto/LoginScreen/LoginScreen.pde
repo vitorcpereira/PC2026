@@ -28,38 +28,43 @@ void setup() {
 
 void draw() {
 
-  String msg = connection.getNextMessage();
+    String msg = connection.getNextMessage();
 
-  while (msg != null){
+    while (msg != null) {
 
-    if(msg.equals("LOGIN_OK")){
-        statusMessage = "Login feito!";
-    }
-    else if(msg.equals("JOINED_QUEUE")){
-        currentScreen = "LOBBY";
-        statusMessage = "Estas na sala de espera";
-    }
-    else if (msg.equals("MATCH_FOUND")) {
-    lobby.handleNetworkMessage(msg); // Atualiza o status no lobby
-    currentScreen = "ARENA";         // Salta para a Arena quando encontra uma partida
-    }
-    else if (currentScreen.equals("LOBBY")){
-        lobby.handleNetworkMessage(msg);
-    } 
-    else {
-        statusMessage = msg;
-    }
-    msg = connection.getNextMessage();
-  }
+        if (msg.equals("LOGIN_OK")) {
+            statusMessage = "Login feito!";
+        }
+        else if (msg.equals("JOINED_QUEUE")) {
+            currentScreen = "LOBBY";
+            statusMessage = "Estas na sala de espera";
+        }
+        else if (msg.equals("MATCH_FOUND")) {
+            arena.setLocalUser(username);
+            currentScreen = "ARENA";
+            statusMessage = "Partida encontrada!";
+        }
+        else if (!currentScreen.equals("LOBBY") && !currentScreen.equals("ARENA")) {
+            statusMessage = msg;
+        }
 
-  if (currentScreen.equals("LOGIN")) {
-    drawLogin();
-  } else if (currentScreen.equals("LOBBY")) {
-    lobby.draw();
-  }
-  else if (currentScreen.equals("ARENA")) {
+        if (currentScreen.equals("LOBBY")) {
+            lobby.handleNetworkMessage(msg);
+        }
+        else if (currentScreen.equals("ARENA")) {
+            arena.handleNetworkMessage(msg);
+        }
+
+        msg = connection.getNextMessage();
+    }
+
+    if (currentScreen.equals("LOGIN")) {
+        drawLogin();
+    } else if (currentScreen.equals("LOBBY")) {
+        lobby.draw();
+    } else if (currentScreen.equals("ARENA")) {
         arena.draw();
-  }
+    }
 }
 
 void drawLogin() {
