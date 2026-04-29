@@ -5,6 +5,9 @@ class ArenaScreen {
     ArrayList<GameObject> objects = new ArrayList<GameObject>();
     boolean recebendoEstado = false;
     String localUser = "";
+    boolean leftPressed = false;
+    boolean rightPressed = false;
+    boolean forwardPressed = false;
 
     ArenaScreen(ConnectionManager conn) {
         this.connection = conn;
@@ -20,6 +23,7 @@ class ArenaScreen {
         drawArenaBorder(); // Limites da Arena
         drawObjects();
         drawPlayers();
+        sendInputs();
         
         // UI Simples
         textAlign(LEFT);
@@ -126,11 +130,27 @@ class ArenaScreen {
     void drawObjects() {
         for (GameObject obj : objects) {
             if (obj.type.equals("food")) fill(0, 220, 100);
-            else if (obj.type.equals("poison")) fill(255, 100, 0);
+            else if (obj.type.equals("poison")) fill(255, 50, 50);//(100,0)
             else fill(200);
             noStroke();
-            ellipse(obj.x, obj.y, obj.size, obj.size);
+
+            float diameter = sqrt(obj.mass) * 4;
+
+            ellipse(obj.x, obj.y, diameter, diameter);
         }
+    }
+//}
+
+//movimento/estado de users
+void sendInputs() {
+    if (leftPressed) {
+        connection.send("INPUT " + localUser + " LEFT");
+    }
+    if (rightPressed) {
+        connection.send("INPUT " + localUser + " RIGHT");
+    }
+    if (forwardPressed) {
+        connection.send("INPUT " + localUser + " FORWARD");
     }
 }
 
@@ -145,8 +165,9 @@ class PlayerState {
 
 class GameObject {
     String type;
-    float x, y, size;
-    GameObject(String type, float x, float y, float size) {
-        this.type = type; this.x = x; this.y = y; this.size = size;
+    float x, y, mass;
+    GameObject(String type, float x, float y, float mass) {
+        this.type = type; this.x = x; this.y = y; this.mass = mass;
     }
+}
 }

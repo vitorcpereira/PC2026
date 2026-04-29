@@ -98,7 +98,11 @@ form_match(Players, GameManager) ->
     receive ok -> ok end,
 
     % Criar o processo da partida
-    match_room:start(Players, GameManager),
+    MatchPid = match_room:start(Players, GameManager),
+
+    lists:foreach(fun({Pid, _Socket, _User}) ->
+        Pid ! {joined_match, MatchPid}
+    end, Players),
 
     % Avisar os clientes de que a partida foi encontrada
     lists:foreach(fun({_Pid, Socket, _User}) ->

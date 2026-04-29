@@ -1,5 +1,5 @@
 -module(server).
--export([start/0, accept/2, loop/3]).
+-export([start/0, accept/2, loop/4]).
 
 % =========================
 % Função principal do servidor
@@ -35,13 +35,20 @@ accept(Listen, Accounts) ->
 
     % Passamos o socket e Accounts para o loop
     % Adicionamos 'none' para indicar que o cliente começa sem estar logado
-    spawn(fun() -> loop(Socket, Accounts, none) end),
+    spawn(fun() -> loop(Socket, Accounts, none, none) end),
     accept(Listen, Accounts).
 
 % =========================
 % Loop do Cliente
 % =========================
-loop(Socket, AccMan, UserLoggedIn) ->
+loop(Socket, AccMan, UserLoggedIn, MatchPid) ->
+    receive
+        {joined_match, NewMatchPid} ->
+            io:format("Recebeu MatchPid: ~p~n", [NewMatchPid]),
+            loop(Socket, AccMan, UserLoggedIn, NewMatchPid)
+    after 0 ->
+        ok
+    end,
     case gen_tcp:recv(Socket, 0) of
         {ok, Data} ->
             Command = string:trim(binary_to_list(Data)),
@@ -54,7 +61,7 @@ loop(Socket, AccMan, UserLoggedIn) ->
                         ok -> gen_tcp:send(Socket, <<"REGISTER_OK\n">>);
                         {error, _} -> gen_tcp:send(Socket, <<"REGISTER_ERROR\n">>)
                     end,
-                    loop(Socket, AccMan, UserLoggedIn);
+                    loop(Socket, AccMan, UserLoggedIn,none);
 
                 %LOGIN
                 ["LOGIN", User, Pass] ->
@@ -62,10 +69,10 @@ loop(Socket, AccMan, UserLoggedIn) ->
                     receive
                         ok ->
                             gen_tcp:send(Socket, <<"LOGIN_OK\n">>),
-                            loop(Socket, AccMan, User);
+                            loop(Socket, AccMan, User, none);
                         {error, _} ->
                             gen_tcp:send(Socket, <<"LOGIN_ERROR\n">>),
-                            loop(Socket, AccMan, none)
+                            loop(Socket, AccMan, none, none)
                     end;
 
                 %DELETE
@@ -80,21 +87,31 @@ loop(Socket, AccMan, UserLoggedIn) ->
                                 {error, _} -> gen_tcp:send(Socket, <<"DELETE_ERROR\n">>)
                             end
                     end,
-                    loop(Socket, AccMan, if UserLoggedIn == none -> none; true -> none end);
+                    loop(Socket, AccMan, none, none);
 
                 ["JOIN_QUEUE"] ->
                     if
                         UserLoggedIn == none ->
-                            gen_tcp:send(Socket, <<"NEED_LOGIN\n">>);
-
+                            gen_tcp:send(Socket, <<"NEED_LOGIN\n">>),
+                            loop(Socket, AccMan, UserLoggedIn, MatchPid);
                         true ->
                             lobby_manager ! {join, self(), Socket, UserLoggedIn}, 
-                            gen_tcp:send(Socket, <<"JOINED_QUEUE\n">>) 
+                            gen_tcp:send(Socket, <<"JOINED_QUEUE\n">>)
+
                     end,                         
-                    loop(Socket, AccMan, UserLoggedIn);
+                    loop(Socket, AccMan, UserLoggedIn, MatchPid);
+                ["INPUT", _User, CommandDir] ->
+                    % Enviar para o match (processo do jogo)
+                    case MatchPid of
+                        none ->
+                            gen_tcp:send(Socket, <<"NO_MATCH\n">>);
+                        _ ->
+                            MatchPid ! {input, Socket, CommandDir}
+                    end,
+                    loop(Socket, AccMan, UserLoggedIn, MatchPid);
                 _ ->
                     gen_tcp:send(Socket, <<"UNKNOWN\n">>),
-                    loop(Socket, AccMan, UserLoggedIn)
+                    loop(Socket, AccMan, UserLoggedIn, MatchPid)
             end;
         {error, closed} ->
             ok

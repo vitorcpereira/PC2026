@@ -1,13 +1,15 @@
 import java.io.*;
 import java.net.*;
+import java.util.ArrayList;
 
 ConnectionManager connection;
 
-
-String currentScreen = "LOGIN";
 LobbyScreen lobby;
 
 ArenaScreen arena; 
+
+
+String currentScreen = "LOGIN";
 
 
 // Variáveis para os campos de texto
@@ -18,6 +20,7 @@ String password = "";
 String statusMessage = "Bem-vindo! Insira os seus dados.";
 boolean usernameSelected = false;
 boolean passwordSelected = false;
+boolean inGame = false;
 
 void setup() {
     size(600, 450); 
@@ -64,6 +67,7 @@ void draw() {
         lobby.draw();
     } else if (currentScreen.equals("ARENA")) {
         arena.draw();
+        inGame = true;
     }
 }
 
@@ -203,6 +207,16 @@ void mousePressed() {
 // Capturar teclado
 // =========================
 void keyPressed() {
+
+    //  SE ESTÁ NA ARENA (JOGO)
+    if (inGame) {
+        if (keyCode == LEFT) arena.leftPressed = true;
+        if (keyCode == RIGHT) arena.rightPressed = true;
+        if (keyCode == UP) arena.forwardPressed = true;
+        return; // MUITO IMPORTANTE (não entra no resto)
+    }
+
+    // LOGIN (o que já tens)
     if (usernameSelected) {
         if (key == BACKSPACE && username.length() > 0) {
             username = username.substring(0, username.length() - 1);
@@ -216,5 +230,13 @@ void keyPressed() {
         } else if (key != ENTER && key != RETURN && key != TAB && key != ESC) {
             password += key;
         }
+    }
+}
+
+void keyReleased() {
+    if (inGame) {
+        if (keyCode == LEFT) arena.leftPressed = false;
+        if (keyCode == RIGHT) arena.rightPressed = false;
+        if (keyCode == UP) arena.forwardPressed = false;
     }
 }
