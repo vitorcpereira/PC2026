@@ -155,19 +155,19 @@ physics_tick(State) ->
         NY = Y + VY,
         NA = Angle + AV,
 
-        %% colisão com paredes
-        FX =
+        %% colisão com paredes (com a velocidade zerando quando bate na parede)
+        {FX, NewVX} =
             if
-                NX - R < ?MIN_X -> ?MIN_X + R;
-                NX + R > ?MAX_X -> ?MAX_X - R;
-                true -> NX
+                NX - R < ?MIN_X -> {?MIN_X + R, 0.0};
+                NX + R > ?MAX_X -> {?MAX_X - R, 0.0};
+                true -> {NX, VX}
             end,
 
-        FY =
+        {FY, NewVY} =
             if
-                NY - R < ?MIN_Y -> ?MIN_Y + R;
-                NY + R > ?MAX_Y -> ?MAX_Y - R;
-                true -> NY
+                NY - R < ?MIN_Y -> {?MIN_Y + R, 0.0};
+                NY + R > ?MAX_Y -> {?MAX_Y - R, 0.0};
+                true -> {NY, VY}
             end,
         % para simular atrito, reduzimos gradualmente a velocidade a cada tick
         P#{
@@ -175,8 +175,8 @@ physics_tick(State) ->
             y := FY,
             angle := NA,
 
-            vx := VX * 0.95,
-            vy := VY * 0.95,
+            vx := NewVX * 0.95,
+            vy := NewVY * 0.95,
             angular_velocity := AV * 0.75
         }
 
@@ -257,21 +257,16 @@ build_state_message(State) ->
 % vira o player para a esquerda (aumenta a velocidade angular negativa)
 turn_left(Socket, State) ->
     update_player(Socket, fun(P) ->
-        Torque = 2.0,% força de torque aplicada para virar (pode ser ajustada para mais ou menos responsividade)
-        Mass = maps:get(mass, P),
-
-        AV = maps:get(angular_velocity, P,0),
-        P#{angular_velocity := AV - Torque / Mass}
+        % forca de torque constante (quando a massa ficava muito grande, era praticamente impossivel virar)
+        AV = maps:get(angular_velocity, P, 0.0),
+        P#{angular_velocity := AV - 0.03} %
     end, State).
 
 % vira o player para a direita (aumenta a velocidade angular positiva)
 turn_right(Socket, State) ->
     update_player(Socket, fun(P) ->
-        Torque = 2.0,% força de torque aplicada para virar (pode ser ajustada para mais ou menos responsividade)
-        Mass = maps:get(mass, P),
-        AV = maps:get(angular_velocity, P,0),
-        %proporcional à massa para que jogadores maiores sejam mais difíceis de virar
-        P#{angular_velocity := AV + Torque / Mass}
+        AV = maps:get(angular_velocity, P, 0.0),
+        P#{angular_velocity := AV + 0.05}
     end, State).
 
 % move o player para a frente (aplica uma força na direção do ângulo atual)
