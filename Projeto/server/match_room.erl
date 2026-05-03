@@ -266,7 +266,7 @@ turn_left(Socket, State) ->
 turn_right(Socket, State) ->
     update_player(Socket, fun(P) ->
         AV = maps:get(angular_velocity, P, 0.0),
-        P#{angular_velocity := AV + 0.05}
+        P#{angular_velocity := AV + 0.03}
     end, State).
 
 % move o player para a frente (aplica uma força na direção do ângulo atual)
