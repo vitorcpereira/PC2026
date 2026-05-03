@@ -37,7 +37,7 @@ init(Players, GameManager) ->
 
     % Primeiro tick
     erlang:send_after(?TICK, self(), tick),
-
+    erlang:send_after(120000, self(), match_end), % Timer
     loop(State, GameManager).
 
 
@@ -128,9 +128,42 @@ loop(State, GameManager) ->
 
             ok;
 
+        match_end ->
+            Winner = determine_winner(State),
+            send_match_end(State, Winner),
+            
+            % Avisa o game_manager que esta sala fechou
+            GameManager ! {match_ended, self()},
+            io:format("O tempo acabou! Vencedor: ~p~n", [Winner]),
+
+            ok;
+
         _ ->
             loop(State, GameManager)
     end.
+
+determine_winner(State) ->
+    Players = maps:get(players, State),
+    case maps:size(Players) of
+        0 -> {"Ninguem", 0.0}; % Morreram todos!
+        _ ->
+            % Descobre o jogador com a maior massa
+            maps:fold(fun(_Socket, P, {BestUser, MaxMass}) ->
+                Mass = maps:get(mass, P),
+                if Mass > MaxMass -> {maps:get(user, P), Mass};
+                   true -> {BestUser, MaxMass}
+                end
+            end, {"", 0.0}, Players)
+    end.
+
+send_match_end(State, {WinnerUser, WinnerMass}) ->
+    PlayersMap = maps:get(players, State),
+
+    Msg = io_lib:format("MATCH_END Vencedor: ~s com ~p de massa!\n", [WinnerUser, round(WinnerMass)]),
+    
+    maps:foreach(fun(Socket, _P) ->
+        gen_tcp:send(Socket, list_to_binary(Msg))
+    end, PlayersMap).
 
 % aqui é onde a física do jogo acontece: atualiza posições, velocidades, e trata colisões
 physics_tick(State) ->
@@ -182,8 +215,12 @@ physics_tick(State) ->
 
     end, Players),
 
-    NewState = State#{players := NewPlayers},
-    handle_collisions(NewState).
+    StateMove = State#{players := NewPlayers},
+    StateObjCol = handle_collisions(StateMove),
+    StatePvP = handle_player_collisions(StateObjCol),
+    CurrentObjects = maps:get(objects, StatePvP),
+    FinalObjects = spawn_objects(CurrentObjects),
+    StatePvP#{objects := FinalObjects}.
 
 
 % =========================
@@ -407,3 +444,108 @@ handle_collisions(State) ->
     end, {Players, []}, Objects),
 
     State#{players := NewPlayers, objects := RemainingObjects}.
+
+% ==============================================
+% COLISÕES ENTRE JOGADORES (Canibalismo)
+% ==============================================
+handle_player_collisions(State) ->
+    Players = maps:get(players, State),
+    PlayerKeys = maps:keys(Players),
+    NewPlayers = check_pvp(PlayerKeys, Players),
+    State#{players := NewPlayers}.
+
+check_pvp([], Players) -> Players;
+check_pvp([K1 | Rest], Players) ->
+    case maps:is_key(K1, Players) of
+        false -> check_pvp(Rest, Players); % O jogador ja foi comido noutra colisao
+        true ->
+            NewPlayers = lists:foldl(fun(K2, AccPlayers) ->
+                case {maps:is_key(K1, AccPlayers), maps:is_key(K2, AccPlayers)} of
+                    {true, true} ->
+                        P1 = maps:get(K1, AccPlayers),
+                        P2 = maps:get(K2, AccPlayers),
+                        resolve_pvp(K1, P1, K2, P2, AccPlayers);
+                    _ -> AccPlayers
+                end
+            end, Players, Rest),
+            check_pvp(Rest, NewPlayers)
+    end.
+
+resolve_pvp(K1, P1, K2, P2, Players) ->
+    Dist = distance(P1, P2),
+    R1 = radius(maps:get(mass, P1)),
+    R2 = radius(maps:get(mass, P2)),
+    M1 = maps:get(mass, P1),
+    M2 = maps:get(mass, P2),
+
+    % Verifica se as duas bolas estão a sobrepor se
+    if Dist < (R1 + R2) ->
+        % Massa do maior >= Massa do menor * 1.10
+        if
+            M1 >= M2 * 1.10 -> % P1 come P2
+                io:format("~s capturou ~s!~n", [maps:get(user, P1), maps:get(user, P2)]),
+                
+                % P1 ganha 1/4 da massa e adicionamos 1 ponto às captures
+                Captures1 = maps:get(captures, P1, 0),
+                UpdatedP1 = P1#{mass := M1 + (M2 * 0.25), captures => Captures1 + 1},
+                
+                UpdatedP2 = respawn_player(P2),
+                % Atualiza ambos no mapa de jogadores
+                PMap1 = maps:put(K1, UpdatedP1, Players),
+                maps:put(K2, UpdatedP2, PMap1);
+            
+            M2 >= M1 * 1.10 -> % P2 come P1
+                io:format("~s capturou ~s!~n", [maps:get(user, P2), maps:get(user, P1)]),
+                
+                Captures2 = maps:get(captures, P2, 0),
+                UpdatedP2 = P2#{mass := M2 + (M1 * 0.25), captures => Captures2 + 1},
+                
+                UpdatedP1 = respawn_player(P1),
+                
+                PMap2 = maps:put(K2, UpdatedP2, Players),
+                maps:put(K1, UpdatedP1, PMap2);
+            
+            true ->
+                Players % Mesmo tamanho ou < 10%
+        end;
+    true ->
+        Players
+    end.
+
+respawn_player(P) ->
+    P#{
+        x := float(?MIN_X + rand:uniform(?MAX_X - ?MIN_X)),
+        y := float(?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y)),
+
+        mass := 100.0,
+        vx := 0.0,
+        vy := 0.0,
+        angular_velocity := 0.0
+    }.
+
+% ==============================================
+% GERADOR DINÂMICO DE OBJETOS
+% ==============================================
+spawn_objects(Objects) ->
+    NumToSpawn = 10 - length(Objects), % Sempre 10 objetos na arena
+    if NumToSpawn > 0 ->
+        Objects ++ generate_n_objects(NumToSpawn, []);
+    true ->
+        Objects
+    end.
+
+generate_n_objects(0, Acc) -> Acc;
+generate_n_objects(N, Acc) ->
+    % 80% de chance de gerar comida e 20% de gerar veneno
+    RandType = rand:uniform(10),
+    Type = if RandType > 2 -> "food"; true -> "poison" end,
+    
+    % Coordenadas aleatórias
+    X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
+    Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
+    
+    % Massa aleatoria
+    Mass = if Type == "food" -> float(10 + rand:uniform(30)); true -> float(20 + rand:uniform(30)) end,
+
+    Obj = #{type => Type, x => float(X), y => float(Y), mass => Mass},
+    generate_n_objects(N - 1, [Obj | Acc]).
