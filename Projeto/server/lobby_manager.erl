@@ -2,13 +2,8 @@
 -export([start/0, loop/4]).
 
 start() ->
-    % Inicializar ETS para top scores
+    % Inicializar ETS para top scores (vazio inicialmente, será preenchido dinamicamente)
     ets:new(top_scores, [set, named_table, public]),
-
-    % Inserir scores iniciais (mudar para dinâmico depois)
-    ets:insert(top_scores, {1, "Marco", 100}),
-    ets:insert(top_scores, {2, "notMarco", 50}),
-    ets:insert(top_scores, {3, "maybeMarco", 20}),
     spawn(fun() -> loop([], undefined, get_top_scores_string(), none) end).  % none para GameManager, será passado depois
 
 
@@ -33,14 +28,27 @@ loop(Queue, TimerRef, TopScores, GameManager) ->
         {update_score, User, Score} ->
             % Atualizar scores quando partida termina (por agora, só loga)
             io:format("Atualizar score de ~s para ~p~n", [User, Score]),
-
-            % (podemos inserir no ETS e reordenar top 3)
             
             NewTopScores = get_top_scores_string(),  % Recalcular
             loop(Queue, TimerRef, NewTopScores, GameManager);
 
         {set_game_manager, GM} ->
             loop(Queue, TimerRef, TopScores, GM);
+
+        {match_won, User, Score} ->
+            % Inserir novo score no ETS (posição temporária, será reordenada)
+            ets:insert(top_scores, {ets:info(top_scores, size) + 1, User, Score}),
+
+            % Reordenar top 3: apagar tudo, reinsirir ordenado
+            AllScores = ets:tab2list(top_scores),
+            Sorted = lists:sort(fun({_, _, S1}, {_, _, S2}) -> S1 >= S2 end, AllScores),
+            ets:delete_all_objects(top_scores),
+            lists:foreach(fun({Pos, U, S}) -> ets:insert(top_scores, {Pos, U, S}) end, lists:sublist(Sorted, 3)),
+            
+            % Broadcast TOP_SCORES para todos na fila
+            NewTopScores = get_top_scores_string(),
+            lists:foreach(fun({_Pid, Socket, _User}) -> gen_tcp:send(Socket, list_to_binary(NewTopScores)) end, Queue),
+            loop(Queue, TimerRef, NewTopScores, GameManager);
         
         timeout ->
             case length(Queue) of

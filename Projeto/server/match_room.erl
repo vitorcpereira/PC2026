@@ -130,12 +130,15 @@ loop(State, GameManager) ->
             ok;
 
         match_end ->
-            Winner = determine_winner(State),
-            send_match_end(State, Winner),
+            {WinnerUser, WinnerKills} = determine_winner(State),
+            send_match_end(State, {WinnerUser, WinnerKills}),
+
+            % Envia o resultado para o lobby atualizar TOP_SCORES
+            lobby_manager ! {match_won, WinnerUser, WinnerKills},
             
             % Avisa o game_manager que esta sala fechou
             GameManager ! {match_ended, self()},
-            io:format("O tempo acabou! Vencedor: ~p~n", [Winner]),
+            io:format("O tempo acabou! Vencedor: ~p com ~p kills~n", [WinnerUser, WinnerKills]),
 
             ok;
 
