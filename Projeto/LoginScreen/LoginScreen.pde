@@ -49,9 +49,8 @@ void draw() {
         }
         else if(msg.startsWith("MATCH_END")){
             statusMessage = "GAME OVER!" + msg.replace("MATCH_END ", "");
-            currentScreen = "LOBBY";
+            currentScreen = "LOGIN";
             inGame = false;
-            connection.send("JOIN_QUEUE"); // !!!!! Junta de novo à fila. Alterar depois?????
         }
         else if (!currentScreen.equals("LOBBY") && !currentScreen.equals("ARENA")) {
             statusMessage = msg;
