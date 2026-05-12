@@ -35,17 +35,11 @@ loop(Queue, TimerRef, TopScores, GameManager) ->
         {set_game_manager, GM} ->
             loop(Queue, TimerRef, TopScores, GM);
 
-        {match_won, User, Score} ->
-            % Inserir novo score no ETS (posição temporária, será reordenada)
-            ets:insert(top_scores, {ets:info(top_scores, size) + 1, User, Score}),
-
-            % Reordenar top 3: apagar tudo, reinsirir ordenado
-            AllScores = ets:tab2list(top_scores),
-            Sorted = lists:sort(fun({_, _, S1}, {_, _, S2}) -> S1 >= S2 end, AllScores),
-            ets:delete_all_objects(top_scores),
-            lists:foreach(fun({Pos, U, S}) -> ets:insert(top_scores, {Pos, U, S}) end, lists:sublist(Sorted, 3)),
+        {match_won, User, Kills, Mass} ->
+            % Inserir novo score no ETS com a massa para desempate
+            ets:insert(top_scores, {ets:info(top_scores, size) + 1, User, Kills, Mass}),
             
-            % Broadcast TOP_SCORES para todos na fila
+            % Broadcast TOP_SCORES para todos na fila (mostra top 3)
             NewTopScores = get_top_scores_string(),
             lists:foreach(fun({_Pid, Socket, _User}) -> gen_tcp:send(Socket, list_to_binary(NewTopScores)) end, Queue),
             loop(Queue, TimerRef, NewTopScores, GameManager);
@@ -121,9 +115,15 @@ form_match(Players, GameManager) ->
 get_top_scores_string() ->
     % Ler do ETS e formatar string
     Scores = ets:tab2list(top_scores),
-    Sorted = lists:sort(fun({_, _, S1}, {_, _, S2}) -> S1 >= S2 end, Scores),
+    % Ordenar por kills DESC, depois por massa DESC (desempate)
+    Sorted = lists:sort(fun({_, _, K1, M1}, {_, _, K2, M2}) ->
+        if K1 > K2 -> true;
+           K1 < K2 -> false;
+           true -> M1 > M2  % desempate por massa
+        end
+    end, Scores),
     Top3 = lists:sublist(Sorted, 3),
-    Formatted = lists:map(fun({Pos, Name, Score}) ->
-        io_lib:format("~p. ~s(~p)", [Pos, Name, Score])
+    Formatted = lists:map(fun({_Id, Name, Kills, _Mass}) ->
+        io_lib:format("~s(~p)", [Name, Kills])
     end, Top3),
     "TOP_SCORES " ++ string:join(Formatted, " ") ++ "\n".

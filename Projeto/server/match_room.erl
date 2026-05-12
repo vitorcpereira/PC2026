@@ -130,15 +130,20 @@ loop(State, GameManager) ->
             ok;
 
         match_end ->
-            {WinnerUser, WinnerKills} = determine_winner(State),
-            send_match_end(State, {WinnerUser, WinnerKills}),
 
-            % Envia o resultado para o lobby atualizar TOP_SCORES
-            lobby_manager ! {match_won, WinnerUser, WinnerKills},
+            Winner = determine_winner(State),
+            send_match_end(State, Winner),
+
+            RankedPlayers = get_ranked_players(State),
+
+            % Enviar todos os jogadores com kills para o lobby (com massa para desempate)
+            lists:foreach(fun({User, Kills, Mass}) ->
+                lobby_manager ! {match_won, User, Kills, Mass}
+            end, RankedPlayers),
             
             % Avisa o game_manager que esta sala fechou
             GameManager ! {match_ended, self()},
-            io:format("O tempo acabou! Vencedor: ~p com ~p kills~n", [WinnerUser, WinnerKills]),
+            io:format("O tempo acabou! Winner: ~p, Ranking: ~p~n", [Winner, RankedPlayers]),
 
             ok;
 
@@ -160,14 +165,14 @@ determine_winner(State) ->
             end, {"", 0.0}, Players)
     end.
 
-send_match_end(State, {WinnerUser, WinnerKills}) ->
+send_match_end(State, {Winner, Kills}) ->
     PlayersMap = maps:get(players, State),
-
-    Msg = io_lib:format("MATCH_END Vencedor: ~s com ~p kills!\n", [WinnerUser, WinnerKills]),
-    
+    Msg = io_lib:format("MATCH_END Vencedor: ~s com ~p kills!\n", [Winner, Kills]),
     maps:foreach(fun(Socket, _P) ->
         gen_tcp:send(Socket, list_to_binary(Msg))
     end, PlayersMap).
+
+
 
 % aqui é onde a física do jogo acontece: atualiza posições, velocidades, e trata colisões
 physics_tick(State) ->
@@ -553,3 +558,35 @@ generate_n_objects(N, Acc) ->
 
     Obj = #{type => Type, x => float(X), y => float(Y), mass => Mass},
     generate_n_objects(N - 1, [Obj | Acc]).
+
+
+% ==============================================
+%  Atualizar tabela lobby
+% ==============================================
+
+% Função para obter todos os jogadores com kills > 0, ordenados
+get_ranked_players(State) ->
+    Players = maps:get(players, State),
+    PlayersList = maps:to_list(Players),
+
+    % Filtrar jogadores com captures > 0
+    WithCaptures = lists:filter(fun({_Socket, P}) ->
+        maps:get(captures, P, 0) > 0
+    end, PlayersList),
+
+    % Ordenar por captures DESC, depois por massa DESC (desempate)
+    Sorted = lists:sort(fun({_S1, P1}, {_S2, P2}) ->
+        C1 = maps:get(captures, P1, 0),
+        C2 = maps:get(captures, P2, 0),
+        M1 = maps:get(mass, P1, 0.0),
+        M2 = maps:get(mass, P2, 0.0),
+        if C1 > C2 -> true;
+           C1 < C2 -> false;
+           true -> M1 > M2% desempate por massa
+        end
+    end, WithCaptures),
+
+    % Retornar lista de {User, Kills, Mass}
+    lists:map(fun({_Socket, P}) ->
+        {maps:get(user, P), maps:get(captures, P, 0), maps:get(mass, P)}
+    end, Sorted).
