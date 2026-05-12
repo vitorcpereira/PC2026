@@ -78,7 +78,8 @@ create_players([{_Pid, Socket, User} | Rest], Index, Acc) ->
 
         vx => 0.0,
         vy => 0.0,
-        angular_velocity => 0.0
+        angular_velocity => 0.0,
+        captures => 0  % Inicializa kills em 0
     },
 
     create_players(Rest, Index + 1, Acc#{Socket => Player}).
@@ -147,19 +148,19 @@ determine_winner(State) ->
     case maps:size(Players) of
         0 -> {"Ninguem", 0.0}; % Morreram todos!
         _ ->
-            % Descobre o jogador com a maior massa
-            maps:fold(fun(_Socket, P, {BestUser, MaxMass}) ->
-                Mass = maps:get(mass, P),
-                if Mass > MaxMass -> {maps:get(user, P), Mass};
-                   true -> {BestUser, MaxMass}
+            % Descobre o jogador com mais kills (captures)
+            maps:fold(fun(_Socket, P, {BestUser, MaxCaptures}) ->
+                Captures = maps:get(captures, P, 0),
+                if Captures > MaxCaptures -> {maps:get(user,P), Captures};
+                    true -> {BestUser, MaxCaptures}
                 end
             end, {"", 0.0}, Players)
     end.
 
-send_match_end(State, {WinnerUser, WinnerMass}) ->
+send_match_end(State, {WinnerUser, WinnerKills}) ->
     PlayersMap = maps:get(players, State),
 
-    Msg = io_lib:format("MATCH_END Vencedor: ~s com ~p de massa!\n", [WinnerUser, round(WinnerMass)]),
+    Msg = io_lib:format("MATCH_END Vencedor: ~s com ~p kills!\n", [WinnerUser, WinnerKills]),
     
     maps:foreach(fun(Socket, _P) ->
         gen_tcp:send(Socket, list_to_binary(Msg))
