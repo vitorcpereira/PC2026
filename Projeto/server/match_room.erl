@@ -227,8 +227,11 @@ physics_tick(State) ->
     StateMove = State#{players := NewPlayers},
     StateObjCol = handle_collisions(StateMove),
     StatePvP = handle_player_collisions(StateObjCol),
-    CurrentObjects = maps:get(objects, StatePvP),
-    FinalObjects = spawn_objects(CurrentObjects),
+    
+    % assegurar que temos sempre uma comida menor que o menor objecto
+    FinalObjects0 = spawn_objects(StatePvP),
+    FinalObjects = ensure_small_food(StatePvP, FinalObjects0),
+
     StatePvP#{objects := FinalObjects}.
 
 
@@ -535,29 +538,106 @@ respawn_player(P) ->
 % ==============================================
 % GERADOR DINÂMICO DE OBJETOS
 % ==============================================
-spawn_objects(Objects) ->
+spawn_objects(State) ->
+    Objects = maps:get(objects, State),
+
     NumToSpawn = 10 - length(Objects), % Sempre 10 objetos na arena
+
     if NumToSpawn > 0 ->
-        Objects ++ generate_n_objects(NumToSpawn, []);
-    true ->
+        Objects ++ generate_n_objects(NumToSpawn, State, Objects, []);
+       true ->
         Objects
     end.
 
-generate_n_objects(0, Acc) -> Acc;
-generate_n_objects(N, Acc) ->
+
+generate_n_objects(0, _State, _ExistingObjects, Acc) -> Acc;
+
+generate_n_objects(N, State, Existing, Acc) ->
+    Players = maps:get(players, State),
+    MinMass = min_player_mass(Players),
+    HasSmallFood = has_food_smaller_than_smallest_player(Existing, MinMass),  % para ver se já existe uma comida menor que o menor jogador
+
+
     % 80% de chance de gerar comida e 20% de gerar veneno
     RandType = rand:uniform(10),
     Type = if RandType > 2 -> "food"; true -> "poison" end,
-    
+
+
     % Coordenadas aleatórias
     X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
     Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
-    
-    % Massa aleatoria
-    Mass = if Type == "food" -> float(10 + rand:uniform(30)); true -> float(20 + rand:uniform(30)) end,
+
+    Mass =
+        case Type of
+            "food" ->
+                if HasSmallFood -> 
+                    float(10 + rand:uniform(30)); % se já existir uma comida menor que o menor jogador, gera uma comida de tamanho normal
+                   true ->
+                    generate_food_mass(MinMass) % se não existir, gera uma comida menor que o tamanho do menor jogador
+                end;
+            "poison" ->
+                float(20 + rand:uniform(30))
+        end,
 
     Obj = #{type => Type, x => float(X), y => float(Y), mass => Mass},
-    generate_n_objects(N - 1, [Obj | Acc]).
+    NewExisting = [Obj | Existing],
+    generate_n_objects(N - 1, State, NewExisting, [Obj | Acc]).
+
+%% ==== helpers ==== 
+
+min_player_mass(Players) ->
+    case maps:size(Players) of
+        0 -> 100.0;
+        _ ->
+            Masses = [maps:get(mass, P) || {_Socket, P} <- maps:to_list(Players)],
+            lists:min(Masses)
+    end.
+
+generate_food_mass(MinMass) ->
+    Max = trunc(max(1.0, MinMass - 1.0)),
+    if Max >= 1 ->
+        float(rand:uniform(Max));
+       true ->
+        1.0
+    end.
+
+
+%% ==== garantir que temos pelo menos uma comida menor que o menor jogador ==== 
+
+ensure_small_food(State, Objects) ->
+    Players = maps:get(players, State),
+    MinMass = min_player_mass(Players),
+    HasSmall = has_food_smaller_than_smallest_player(Objects, MinMass),
+    if HasSmall ->
+            Objects;
+       true ->
+            SmallFood = spawn_small_food(Players),
+            replace_one_object(Objects, SmallFood)
+    end.
+
+has_food_smaller_than_smallest_player(Objects, MinMass) ->
+    lists:any(fun(Obj) ->
+        maps:get(type, Obj) == "food" andalso maps:get(mass, Obj) < MinMass
+    end, Objects).
+
+
+spawn_small_food(Players) ->
+    MinMass = min_player_mass(Players),
+    X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
+    Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
+    Mass = generate_food_mass(MinMass),
+    #{type => "food", x => float(X), y => float(Y), mass => Mass}.
+
+
+replace_one_object(Objects, NewFood) ->
+    case lists:partition(fun(Obj) -> maps:get(type, Obj) == "food" end, Objects) of
+        {[_FirstFood | RestFood], RestOther} ->
+            [NewFood | RestFood] ++ RestOther;
+        {[], [_ | Rest]} ->
+            [NewFood | Rest]
+    end.
+
+
 
 
 % ==============================================
