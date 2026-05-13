@@ -200,15 +200,15 @@ physics_tick(State) ->
         %% colisão com paredes (com a velocidade zerando quando bate na parede)
         {FX, NewVX} =
             if
-                NX - R < ?MIN_X -> {?MIN_X + R, 0.0};
-                NX + R > ?MAX_X -> {?MAX_X - R, 0.0};
+                NX - R < ?MIN_X -> {?MIN_X + R, 0.0};  % parede esquerda: anula vx, mantém vy
+                NX + R > ?MAX_X -> {?MAX_X - R, 0.0};  % parede direita: anula vx, mantém vy
                 true -> {NX, VX}
             end,
 
         {FY, NewVY} =
             if
-                NY - R < ?MIN_Y -> {?MIN_Y + R, 0.0};
-                NY + R > ?MAX_Y -> {?MAX_Y - R, 0.0};
+                NY - R < ?MIN_Y -> {?MIN_Y + R, VY};  % parede de cima: mantém vx, anula vy
+                NY + R > ?MAX_Y -> {?MAX_Y - R, VY};  % parede de baixo: mantém vx, anula vy
                 true -> {NY, VY}
             end,
         % para simular atrito, reduzimos gradualmente a velocidade a cada tick
