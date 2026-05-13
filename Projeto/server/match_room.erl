@@ -46,23 +46,7 @@ init(Players, GameManager) ->
 % =========================
 init_state(Players) ->
     PlayerMap = create_players(Players, 0, #{}),
-    #{players => PlayerMap, objects => create_test_objects()}.
-
-%exemplo para testar colisões (FALTA GERAR OBJETOS DINAMICAMENTE)
-create_test_objects() ->
-    [
-        #{type => "food", x => 200.0, y => 200.0, mass => 30.0},
-        #{type => "food", x => 350.0, y => 300.0, mass => 150.0},
-        #{type => "food", x => 500.0, y => 150.0, mass => 50.0},
-        #{type => "food", x => 300.0, y => 80.0, mass => 120.0},
-        #{type => "food", x => 120.0, y => 350.0, mass => 120.0},
-
-        #{type => "poison", x => 180.0, y => 250.0, mass => 50.0},
-        #{type => "poison", x => 100.0, y => 100.0, mass => 50.0},
-        #{type => "poison", x => 400.0, y => 400.0, mass => 30.0},
-        #{type => "poison", x => 400.0, y => 90.0, mass => 150.0},
-        #{type => "poison", x => 80.0, y => 120.0, mass => 25.0}
-    ].
+    #{players => PlayerMap, objects => []}.
 
 create_players([], _Index, Acc) ->
     Acc;
@@ -436,7 +420,7 @@ handle_collisions(State) ->
                     "poison" -> 
                         % O jogador perde massa, mas o objeto não é removido (pode ser tocado por outros jogadores)
                         %   max para evitar massa negativa ou muito pequena, pode ser ajustado mais tarde
-                        NewMass = max(20.0, CurrentMassPlayer - MassObj),
+                        NewMass = max(50.0, CurrentMassPlayer - MassObj),
                         UpdatedPlayer = P#{mass := NewMass},
                         {PAcc#{Socket := UpdatedPlayer}, OAcc};
                     "food"   -> 
@@ -491,7 +475,7 @@ resolve_pvp(K1, P1, K2, P2, Players) ->
     M2 = maps:get(mass, P2),
 
     % Verifica se as duas bolas estão a sobrepor se
-    if Dist < (R1 + R2) ->
+    if Dist + R1 < R2 orelse Dist + R2 < R1 -> % sobreposição detectada
         % Massa do maior >= Massa do menor * 1.10
         if
             M1 >= M2 * 1.10 -> % P1 come P2
@@ -499,9 +483,11 @@ resolve_pvp(K1, P1, K2, P2, Players) ->
                 
                 % P1 ganha 1/4 da massa e adicionamos 1 ponto às captures
                 Captures1 = maps:get(captures, P1, 0),
+        
                 UpdatedP1 = P1#{mass := M1 + (M2 * 0.25), captures => Captures1 + 1},
                 
-                UpdatedP2 = respawn_player(P2),
+                NewMassP2 = max(50.0, M2 - (M2 * 0.25)), % para evitar massa negativa ou muito pequena
+                UpdatedP2 = respawn_player(P2#{mass := NewMassP2}), % O jogador menor perde 1/4 da massa para o maior
                 % Atualiza ambos no mapa de jogadores
                 PMap1 = maps:put(K1, UpdatedP1, Players),
                 maps:put(K2, UpdatedP2, PMap1);
@@ -512,7 +498,8 @@ resolve_pvp(K1, P1, K2, P2, Players) ->
                 Captures2 = maps:get(captures, P2, 0),
                 UpdatedP2 = P2#{mass := M2 + (M1 * 0.25), captures => Captures2 + 1},
                 
-                UpdatedP1 = respawn_player(P1),
+                NewMassP1 = max(50.0, M1 - (M1 * 0.25)), % para evitar massa negativa ou muito pequena
+                UpdatedP1 = respawn_player(P1#{mass := NewMassP1}), % O jogador menor perde 1/4 da massa para o maior
                 
                 PMap2 = maps:put(K2, UpdatedP2, Players),
                 maps:put(K1, UpdatedP1, PMap2);
@@ -529,7 +516,7 @@ respawn_player(P) ->
         x := float(?MIN_X + rand:uniform(?MAX_X - ?MIN_X)),
         y := float(?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y)),
 
-        mass := 100.0,
+        %mass := 100.0,
         vx := 0.0,
         vy := 0.0,
         angular_velocity := 0.0
@@ -564,8 +551,8 @@ generate_n_objects(N, State, Existing, Acc) ->
 
 
     % Coordenadas aleatórias
-    X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
-    Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
+    %X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
+    %Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
 
     Mass =
         case Type of
@@ -578,6 +565,14 @@ generate_n_objects(N, State, Existing, Acc) ->
             "poison" ->
                 float(20 + rand:uniform(30))
         end,
+
+    R = math:sqrt(Mass) * 2,
+
+    MaxX = max(1, trunc(?MAX_X - ?MIN_X - 2*R)),
+    MaxY = max(1, trunc(?MAX_Y - ?MIN_Y - 2*R)),
+
+    X = ?MIN_X + R + rand:uniform(MaxX),
+    Y = ?MIN_Y + R + rand:uniform(MaxY),
 
     Obj = #{type => Type, x => float(X), y => float(Y), mass => Mass},
     NewExisting = [Obj | Existing],
@@ -623,9 +618,17 @@ has_food_smaller_than_smallest_player(Objects, MinMass) ->
 
 spawn_small_food(Players) ->
     MinMass = min_player_mass(Players),
-    X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
-    Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
+    %X = ?MIN_X + rand:uniform(?MAX_X - ?MIN_X),
+    %Y = ?MIN_Y + rand:uniform(?MAX_Y - ?MIN_Y),
     Mass = generate_food_mass(MinMass),
+    
+    R = math:sqrt(Mass) * 2,
+
+    MaxX = max(1, trunc(?MAX_X - ?MIN_X - 2*R)),
+    MaxY = max(1, trunc(?MAX_Y - ?MIN_Y - 2*R)),
+
+    X = ?MIN_X + R + rand:uniform(MaxX),
+    Y = ?MIN_Y + R + rand:uniform(MaxY),
     #{type => "food", x => float(X), y => float(Y), mass => Mass}.
 
 
