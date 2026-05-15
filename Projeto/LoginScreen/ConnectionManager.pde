@@ -4,13 +4,14 @@ class ConnectionManager implements Runnable{
   BufferedReader input;
   PrintWriter output;
   
-  ArrayList<String> messages = new ArrayList<String>();
-  Thread listenerThread;
+  ArrayList<String> messages = new ArrayList<String>(); // fila para armazenar mensagens recebidas
+  Thread listenerThread;  // thread própria
 
   ConnectionManager() {
 
     try {
 
+      // Conecta ao servidor
       socket = new Socket("localhost", 1234);
 
       input =
@@ -38,53 +39,43 @@ class ConnectionManager implements Runnable{
     }
   }
 
+
+  // Envia mensagem ao servidor
   void send(String msg) {
     output.println(msg);
   }
-/*
-  String receive() {
 
-    try {
-      return input.readLine();
-    } catch (Exception e) {
-      e.printStackTrace();
-    }
 
-    return "";
-  }
-
-  void update() {
-  try {
-    if (input.ready()) {
-      lastMessage = input.readLine();
-    }
-  } catch (Exception e) {
-    e.printStackTrace();
-  }
-  }
-*/
-
+  // Thread que fica continuamente à escuta de mnensagens vindas do servidor
   public void run() {
+
     try{
+
       while (socket != null && !socket.isClosed()) {
         String msg = input.readLine();
+
         if (msg != null){
-          synchronized(messages) {
+          synchronized(messages) { // Evitar que a mensagem não seja modificada simultaneamente
             messages.add(msg);
           }
           println("Mensagem recebida: " + msg);
         }
+
       }
     } catch (Exception e){
       println("Erro na conexão: " + e.getMessage());
     }
   }
 
+  // Recebe a próxima mensagem
   String getNextMessage(){
+
     synchronized(messages){
+      
       if(messages.size() > 0){
         return messages.remove(0);
       }
+      
       return null;
     }
   }

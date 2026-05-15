@@ -9,7 +9,7 @@ LobbyScreen lobby;
 ArenaScreen arena; 
 
 
-String currentScreen = "LOGIN";
+String currentScreen = "LOGIN";   // aonde estamos atualmente (login, lobby, arena)
 
 
 // Variáveis para os campos de texto
@@ -18,9 +18,10 @@ String password = "";
 
 // Variáveis de estado
 String statusMessage = "Bem-vindo! Insira os seus dados.";
-boolean usernameSelected = false;
-boolean passwordSelected = false;
-boolean inGame = false;
+boolean usernameSelected = false; // selecionou o campo username?
+boolean passwordSelected = false; // selecionou o campo password?
+boolean inGame = false;  // jogador está na arena?
+
 
 void setup() {
     size(600, 450); 
@@ -29,36 +30,49 @@ void setup() {
     arena = new ArenaScreen(connection);
 }
 
-void draw() {
 
+void draw() {
+    // Processar todas as mensgens do servidor
     String msg = connection.getNextMessage();
 
     while (msg != null) {
 
+        // Login bem sucedido
         if (msg.equals("LOGIN_OK")) {
             statusMessage = "Login feito!";
         }
-        else if (msg.equals("JOINED_QUEUE")) {
+
+        // Entrou na fila de espera, vai para a tela lobby
+        else if (msg.equals("JOINED_QUEUE")) {  
             currentScreen = "LOBBY";
             statusMessage = "Estas na sala de espera";
         }
+
+        // Encontrou partida, vai para a tela da arena
         else if (msg.equals("MATCH_FOUND")) {
             arena.setLocalUser(username);
             currentScreen = "ARENA";
             statusMessage = "Partida encontrada!";
         }
+
+        // Acabou a partida, vai para a tela de login
         else if(msg.startsWith("MATCH_END")){
             statusMessage = "GAME OVER!" + msg.replace("MATCH_END ", "");
             currentScreen = "LOGIN";
             inGame = false;
         }
+
+        // Mensgaens genéricas para login
         else if (!currentScreen.equals("LOBBY") && !currentScreen.equals("ARENA")) {
             statusMessage = msg;
         }
 
+        // Processar mensagens do lobby
         if (currentScreen.equals("LOBBY")) {
             lobby.handleNetworkMessage(msg);
         }
+
+        // Processar mensagens da arena
         else if (currentScreen.equals("ARENA")) {
             arena.handleNetworkMessage(msg);
         }
@@ -66,6 +80,8 @@ void draw() {
         msg = connection.getNextMessage();
     }
 
+
+    // Desenhar a tela atual
     if (currentScreen.equals("LOGIN")) {
         drawLogin();
     } else if (currentScreen.equals("LOBBY")) {
@@ -76,8 +92,9 @@ void draw() {
     }
 }
 
-void drawLogin() {
 
+
+void drawLogin() {
     background(240);
 
     // Título
@@ -86,11 +103,13 @@ void drawLogin() {
     textAlign(CENTER);
     text("Arena Survival - Login", width/2, 60);
 
-   // Mensagem de Status (Feedback do servidor)
+
+   // Mensagem de Status (Feedback do servidor) -> verde se OK, vermelho se erro
     textSize(14);
     if (statusMessage.contains("OK")) fill(0, 150, 0);
     else fill(200, 0, 0);
     text(statusMessage, width/2, 100);
+
 
     // Desenho dos Campos de Texto
     textAlign(LEFT);
@@ -99,24 +118,29 @@ void drawLogin() {
     text("Username:", 150, 155);
     text("Password:", 150, 205);
 
-    // Caixa Username
+
+    // Caixa Username -> azul se está selecionada, cinzento se não
     if (usernameSelected) stroke(0, 100, 255); else stroke(150);
     fill(255);
     rect(250, 130, 200, 35, 5);
 
-    // Caixa Password
+
+    // Caixa Password  -> azul se está selecionada, cinzento se não
     if (passwordSelected) stroke(0, 100, 255); else stroke(150);
     fill(255);
     rect(250, 180, 200, 35, 5);
+
 
     // Escrever o texto dentro das caixas
     fill(50);
     text(username, 260, 155);
 
+
     // Mostra asteriscos em vez da password real
     String maskedPass = password.replaceAll(".", "*");
     text(maskedPass, 260, 205);
     
+
     // Botões
     noStroke();
 
@@ -140,25 +164,22 @@ void drawLogin() {
     text("REGISTER", 370, 278);
     text("APAGAR CONTA", 310, 343);
 
-    // NOVO BOTÃO (Lobby)
+    // Botão Lobby (entrar no jogo)
     fill(150, 100, 250);
     rect(200, 380, 220, 40, 8);
     fill(255);
     text("ENTRAR NO JOGO/LOBBY", 310, 405);
 }
 
-// =========================
+
+
 // Detectar clique do rato
-// =========================
 void mousePressed() {
 
-    // =====================
-    // LOGIN SCREEN
-    // =====================
-
-    // Selecionar campo Username
+    // Se está no login
     if (currentScreen.equals("LOGIN")) {
 
+        // Selecionar campo Username
         if (mouseX > 250 && mouseX < 450 && mouseY > 130 && mouseY < 165) {
             usernameSelected = true;
             passwordSelected = false;
@@ -172,25 +193,26 @@ void mousePressed() {
              statusMessage = "A digitar password...";
         }
 
-            // Clicar fora (desselecionar)
+        // Clicar fora (desselecionar)
         else {
             usernameSelected = false;
             passwordSelected = false;
         }
 
-        // Ação: LOGIN
+
+        // Botão LOGIN
         if (mouseX > 200 && mouseX < 300 && mouseY > 250 && mouseY < 295) {
             connection.send("LOGIN " + username + " " + password);
             
         }
 
-        // Ação: REGISTER
+        // Botão REGISTER
         else if (mouseX > 320 && mouseX < 420 && mouseY > 250 && mouseY < 295) {
             connection.send("REGISTER " + username + " " + password);
             
         }
 
-        // Ação: DELETE
+        // Botão DELETE
         else if (mouseX > 200 && mouseX < 420 && mouseY > 315 && mouseY < 360) {
             connection.send("DELETE");
             
@@ -200,7 +222,7 @@ void mousePressed() {
             }        
         }
 
-        // ENTRAR NO LOBBY/JOGO
+        // Botão ENTRAR NO LOBBY/JOGO
         else if (mouseX > 200 && mouseX < 420 && mouseY > 380 && mouseY < 420) {
             connection.send("JOIN_QUEUE");
         }
@@ -208,20 +230,19 @@ void mousePressed() {
 
 }
 
-// =========================
+
 // Capturar teclado
-// =========================
 void keyPressed() {
 
-    //  SE ESTÁ NA ARENA (JOGO)
+    //  Se está na arena, controla o movimento
     if (inGame) {
         if (keyCode == LEFT) arena.leftPressed = true;
         if (keyCode == RIGHT) arena.rightPressed = true;
         if (keyCode == UP) arena.forwardPressed = true;
-        return; // MUITO IMPORTANTE (não entra no resto)
+        return;
     }
 
-    // LOGIN (o que já tens)
+    // Se está no login, digita no campo USERNAME
     if (usernameSelected) {
         if (key == BACKSPACE && username.length() > 0) {
             username = username.substring(0, username.length() - 1);
@@ -229,6 +250,8 @@ void keyPressed() {
             username += key;
         }
     } 
+
+    // Se está no login, digita no campo PASSWORD
     else if (passwordSelected) {
         if (key == BACKSPACE && password.length() > 0) {
             password = password.substring(0, password.length() - 1);
@@ -238,6 +261,7 @@ void keyPressed() {
     }
 }
 
+// Soltar teclas durante o jogo
 void keyReleased() {
     if (inGame) {
         if (keyCode == LEFT) arena.leftPressed = false;
