@@ -1,12 +1,14 @@
 -module(game_manager).
 -export([start/0, loop/1]).
 
+
 % =========================
 % Iniciar gestor de partidas
 % =========================
 start() ->
     spawn(fun() -> loop(0) end).  % Começa com 0 partidas ativas
 
+    
 % =========================
 % Loop principal
 % =========================
@@ -29,7 +31,7 @@ loop(ActiveMatches) ->
             From ! ok,
             loop(NewActive);
 
-        % Quando uma partida (fazer na tarefa 3) terminar, vai avisar aqui
+        % Quando uma partida terminar, vai avisar aqui
         {match_ended, From} ->
             NewActive = max(0, ActiveMatches - 1),
             io:format("Partida terminada. Partidas ativas: ~p~n", [NewActive]),
